@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DRONE RUSH">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>DRONE RUSH</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050b14;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;inset:env(safe-area-inset-top) 0 auto 0;padding:14px 16px;display:flex;justify-content:space-between;gap:8px;pointer-events:none;text-shadow:0 2px 8px #000}
+.pill{background:#071827bb;border:1px solid #65d8ff55;border-radius:14px;padding:8px 12px;font-size:12px;letter-spacing:.08em}
+.pill b{display:block;font-size:18px;letter-spacing:0}
+#batteryWrap{width:100px;height:7px;background:#ffffff33;border-radius:8px;overflow:hidden;margin-top:5px}
+#battery{height:100%;width:100%;background:#63f5c5}
+#controls{position:absolute;inset:auto 0 max(18px,env(safe-area-inset-bottom)) 0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}
+.pad{display:grid;grid-template-columns:58px 58px 58px;grid-template-rows:58px 58px;gap:6px;pointer-events:auto}
+.ctrl{border:1px solid #8ceaff88;background:#071827bb;color:white;border-radius:17px;font-size:23px;font-weight:700;backdrop-filter:blur(8px);touch-action:none}
+#up{grid-column:2;grid-row:1}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+#vertical{display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+#vertical .ctrl{width:58px;height:58px;font-size:19px}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(145deg,#04101deF,#07111fe8);text-align:center}
+.panel{width:min(440px,100%);border:1px solid #6be4ff66;border-radius:26px;padding:28px 22px;background:#091b2beF;box-shadow:0 20px 80px #0009}
+.logo{font-size:clamp(34px,10vw,54px);font-weight:1000;letter-spacing:.04em;line-height:1;color:#8cecff;text-shadow:0 0 28px #16bce7}
+.subtitle{color:#b6cadb;line-height:1.5;margin:14px 0 22px}
+.primary{border:0;border-radius:15px;background:linear-gradient(100deg,#00a9d8,#35e2bb);color:#00111b;font-size:17px;font-weight:900;padding:15px 26px;width:100%}
+.note{font-size:12px;color:#8da7ba;margin-top:15px;line-height:1.5}
+#toast{position:absolute;top:24%;left:50%;transform:translateX(-50%);background:#062333dd;border:1px solid #5de8ff88;border-radius:20px;padding:10px 18px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div class="pill">DISTANCE <b id="distance">0 m</b></div>
+ <div class="pill">SCORE <b id="score">0</b></div>
+ <div class="pill">BATTERY <div id="batteryWrap"><div id="battery"></div></div></div>
+</div>
+<div id="toast">CHECKPOINT +100</div>
+<div id="controls" class="hidden">
+ <div class="pad">
+  <button class="ctrl" id="up" aria-label="Вперёд">▲</button>
+  <button class="ctrl" id="left" aria-label="Влево">◀</button>
+  <button class="ctrl" id="down" aria-label="Назад">▼</button>
+  <button class="ctrl" id="right" aria-label="Вправо">▶</button>
+ </div>
+ <div id="vertical">
+  <button class="ctrl" id="rise" aria-label="Выше">＋</button>
+  <button class="ctrl" id="fall" aria-label="Ниже">－</button>
+ </div>
+</div>
+<div id="overlay">
+ <div class="panel">
+  <div class="logo">DRONE<br>RUSH</div>
+  <div class="subtitle" id="intro">Пилот, готов? Пролетай через светящиеся кольца, собирай энергию и обходи препятствия.</div>
+  <button class="primary" id="start">НАЧАТЬ ПОЛЁТ</button>
+  <div class="note">Управление: кнопки на экране. Собирай голубые кольца и следи за зарядом.</div>
+ </div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const root=document.querySelector('#game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x071321);
+scene.fog=new THREE.Fog(0x071321,22,105);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,180);
+camera.position.set(0,5,10);
+const renderer=new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+root.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x9bdcff,0x182338,1.35));
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(-5,12,8);scene.add(sun);
+
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(240,240),new THREE.MeshStandardMaterial({color:0x101f2d,roughness:.92}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-2.6;scene.add(floor);
+const grid=new THREE.GridHelper(220,55,0x1a7892,0x17364b);grid.position.y=-2.58;scene.add(grid);
+
+function makeDrone(){
+ const g=new THREE.Group();
+ const dark=new THREE.MeshStandardMaterial({color:0x172b3b,metalness:.7,roughness:.3});
+ const cyan=new THREE.MeshStandardMaterial({color:0x36dfff,emissive:0x087caa,emissiveIntensity:1.2});
+ const body=new THREE.Mesh(new THREE.BoxGeometry(1.05,.25,.72),dark);g.add(body);
+ const nose=new THREE.Mesh(new THREE.ConeGeometry(.28,.65,4),cyan);nose.rotation.x=Math.PI/2;nose.position.z=-.55;g.add(nose);
+ const propellers=[];
+ for(const x of [-.72,.72])for(const z of [-.58,.58]){
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.85,.09,.11),dark);arm.position.set(x*.48,0,z*.45);arm.rotation.y=(x*z>0?-.55:.55);g.add(arm);
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,.12,12),cyan);hub.position.set(x, .12,z);g.add(hub);
+  const rotor=new THREE.Mesh(new THREE.BoxGeometry(.72,.035,.12),new THREE.MeshStandardMaterial({color:0x9befff,transparent:true,opacity:.8}));rotor.position.set(x,.22,z);g.add(rotor);propellers.push(rotor);
+ }
+ const lamp=new THREE.PointLight(0x24dfff,2,7);lamp.position.set(0,.3,-.6);g.add(lamp);
+ g.userData.rotors=propellers;return g;
+}
+const drone=makeDrone();scene.add(drone);drone.position.set(0,1.2,4);
+
+const rings=[];
+const ringMat=new THREE.MeshStandardMaterial({color:0x54eaff,emissive:0x00aaca,emissiveIntensity:2,metalness:.3,roughness:.2});
+for(let i=0;i<24;i++){
+ const x=Math.sin(i*1.7)*5.5,y=.7+Math.sin(i*.9)*1.3,z=-12-i*13;
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(1.45,.09,12,48),ringMat);
+ ring.position.set(x,y,z);scene.add(ring);rings.push({mesh:ring,hit:false});
+ const glow=new THREE.PointLight(0x1adfff,1.8,8);glow.position.copy(ring.position);scene.add(glow);
+}
+const obstacles=[];
+const obsMat=new THREE.MeshStandardMaterial({color:0x33465a,roughness:.65});
+for(let i=0;i<35;i++){
+ const z=-18-i*9;
+ for(let side of [-1,1]){
+  if((i+side)%3===0)continue;
+  const h=2+((i*7+side*3)%4);
+  const o=new THREE.Mesh(new THREE.BoxGeometry(1.1,h,1.1),obsMat);
+  o.position.set(side*(4.5+(i%3)*.65),-2.6+h/2,z);scene.add(o);obstacles.push(o);
+ }
+}
+const clouds=[];
+for(let i=0;i<28;i++){
+ const m=new THREE.Mesh(new THREE.SphereGeometry(1.5+Math.random()*2,8,7),new THREE.MeshBasicMaterial({color:0x18364b,transparent:true,opacity:.28}));
+ m.position.set((Math.random()-.5)*35,5+Math.random()*13,-Math.random()*170);scene.add(m);clouds.push(m);
+}
+const state={active:false,ended:false,x:0,y:1.2,z:4,vx:0,vy:0,score:0,battery:100,distance:0};
+const held={left:false,right:false,up:false,down:false,rise:false,fall:false};
+const bind=(id,k)=>{
+ const el=document.getElementById(id);
+ const on=e=>{e.preventDefault();held[k]=true;};
+ const off=e=>{e.preventDefault();held[k]=false;};
+ el.addEventListener('pointerdown',on);
+ ['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,off));
+};
+[['left','left'],['right','right'],['up','up'],['down','down'],['rise','rise'],['fall','fall']].forEach(a=>bind(...a));
+
+const scoreEl=document.querySelector('#score'),distEl=document.querySelector('#distance'),batteryEl=document.querySelector('#battery');
+const overlay=document.querySelector('#overlay'),controls=document.querySelector('#controls'),toast=document.querySelector('#toast');
+let toastTimer;
+function notify(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.opacity=0,950);}
+function finish(title,desc){
+ state.active=false;state.ended=true;controls.classList.add('hidden');
+ document.querySelector('.logo').innerHTML=title;
+ document.querySelector('#intro').textContent=desc;
+ document.querySelector('#start').textContent='ЕЩЁ РАЗ';
+ overlay.classList.remove('hidden');
+}
+function reset(){
+ Object.assign(state,{active:true,ended:false,x:0,y:1.2,z:4,vx:0,vy:0,score:0,battery:100,distance:0});
+ rings.forEach((r,i)=>{r.hit=false;r.mesh.visible=true;});
+ drone.position.set(0,1.2,4);drone.rotation.set(0,0,0);
+ scoreEl.textContent='0';distEl.textContent='0 m';batteryEl.style.width='100%';
+ overlay.classList.add('hidden');controls.classList.remove('hidden');
+ document.querySelector('.logo').innerHTML='DRONE<br>RUSH';
+}
+document.querySelector('#start').addEventListener('click',reset);
+
+const clock=new THREE.Clock();
+function tick(){
+ requestAnimationFrame(tick);
+ const dt=Math.min(clock.getDelta(),.04);
+ if(state.active){
+  const accel=17;
+  state.vx+=(Number(held.right)-Number(held.left))*accel*dt;
+  state.vy+=(Number(held.rise)-Number(held.fall)+Number(held.up)-Number(held.down))*accel*.72*dt;
+  state.vx*=Math.pow(.08,dt);state.vy*=Math.pow(.08,dt);
+  state.x=THREE.MathUtils.clamp(state.x+state.vx*dt,-7,7);
+  state.y=THREE.MathUtils.clamp(state.y+state.vy*dt,-.4,6);
+  state.z-=13*dt;state.distance+=13*dt;
+  drone.position.set(state.x,state.y,state.z);
+  drone.rotation.z=THREE.MathUtils.clamp(-state.vx*.045,-.45,.45);
+  drone.rotation.x=THREE.MathUtils.clamp(state.vy*.025,-.3,.3);
+  drone.userData.rotors.forEach((r,i)=>r.rotation.y+=dt*35*(i%2?1:-1));
+  camera.position.lerp(new THREE.Vector3(state.x*.35,state.y+3.1,state.z+8.5),.08);
+  camera.lookAt(state.x*.45,state.y-.2,state.z-8);
+  state.battery-=dt*1.8;
+  rings.forEach(r=>{
+   if(!r.hit && Math.abs(r.mesh.position.z-state.z)<1.2 && Math.hypot(r.mesh.position.x-state.x,r.mesh.position.y-state.y)<1.45){
+    r.hit=true;r.mesh.visible=false;state.score+=100;state.battery=Math.min(100,state.battery+8);notify('КОЛЬЦО +100');
+   }
+  });
+  for(const o of obstacles){
+   if(Math.abs(o.position.z-state.z)<.85 && Math.abs(o.position.x-state.x)<.85 && state.y<o.position.y+o.geometry.parameters.height/2+.5 && state.y>o.position.y-o.geometry.parameters.height/2-.5){
+    finish('СТОЛКНОВЕНИЕ','Дрон задел препятствие. Попробуй ещё раз и измени высоту или направление.');break;
+   }
+  }
+  if(state.battery<=0){state.battery=0;finish('БАТАРЕЯ СЕЛА','Заряд закончился. Собирай больше светящихся колец!');}
+  if(state.z<-310)finish('ПОБЕДА!','Ты прошёл маршрут! Итоговый счёт: '+state.score);
+  scoreEl.textContent=state.score;distEl.textContent=Math.floor(state.distance)+' m';batteryEl.style.width=state.battery+'%';
+  batteryEl.style.background=state.battery<25?'#ff5368':'#63f5c5';
+ }
+ renderer.render(scene,camera);
+}
+tick();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+if('serviceWorker' in navigator) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
